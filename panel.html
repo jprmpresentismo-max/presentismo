@@ -249,7 +249,7 @@ function render(){
       const e = estado(p);
       const esVirt = e.tipo==='PRESENTE' && DATA.novedades.some(x=>x.personal_id===p.id && x.tipo==='VIRTUAL');
       const ret = e.tipo==='PRESENTE' ? DATA.novedades.find(x=>x.personal_id===p.id && x.tipo==='RETIRO ANTICIPADO') : null;
-      const tag = e.tipo==='PRESENTE' ? `<span class="hora">✔ ${horaParte(e.f,p)}${esVirt?' <b style="color:#7c3aed">(VIRTUAL)</b>':''}${!e.f.device_id?' <b style="color:#f59e0b">(CARGA MANUAL)</b>':''}${e.f.oficina&&e.f.oficina!==p.oficina?` <small style="color:#b45309;font-weight:800">(${e.f.oficina.includes('·')?e.f.oficina.split('·')[1].trim():''} — es de ${p.oficina})</small>`:''}${e.f.hora_salida&&!ret?' → '+horaAR(e.f.hora_salida):''}${!e.f.hora_salida&&!ret&&p.oficina==='CUSTODIA EDILICIA'?' <small style="color:#64748b;font-weight:800">· a TERMINAR</small>':''}${ret?` <b style="color:#dc2626">SE RETIRÓ ${ret.detalle||''}</b>`:''}</span> <button onclick="retiroAnticipado(${p.id})" title="Marcar retiro anticipado" style="margin-left:4px;background:${ret?'#dc2626':'#e2e8f0'};color:${ret?'#fff':'#475569'};border:none;border-radius:6px;padding:4px 9px;font-size:11px;font-weight:800;cursor:pointer;vertical-align:middle">🚪</button> <button onclick="toggleVirtual(${p.id})" title="Marcar/desmarcar trabajo virtual de hoy" style="margin-left:4px;background:${esVirt?'#7c3aed':'#e2e8f0'};color:${esVirt?'#fff':'#475569'};border:none;border-radius:6px;padding:4px 9px;font-size:11px;font-weight:800;cursor:pointer;vertical-align:middle">${esVirt?'✔ VIRTUAL':'VIRTUAL'}</button> <button onclick="eliminarFichaje(${p.id})" title="Borrar este presente (cargado por error)" style="margin-left:4px;background:#fee2e2;color:#dc2626;border:none;border-radius:6px;padding:4px 9px;font-size:11px;font-weight:800;cursor:pointer;vertical-align:middle">✖</button>`
+      const tag = e.tipo==='PRESENTE' ? `<span class="hora">✔ ${horaParte(e.f,p)}${esVirt?' <b style="color:#7c3aed">(VIRTUAL)</b>':''}${!e.f.device_id?' <b style="color:#f59e0b">(CARGA MANUAL)</b>':''}${e.f.oficina&&e.f.oficina!==p.oficina?` <small style="color:#b45309;font-weight:800">(${e.f.oficina.includes('·')?e.f.oficina.split('·')[1].trim():''} — es de ${p.oficina})</small>`:''}${e.f.hora_salida&&!ret?' → '+horaAR(e.f.hora_salida):''}${!e.f.hora_salida&&!ret&&p.oficina==='CUSTODIA EDILICIA'?' <small style="color:#64748b;font-weight:800">· a TERMINAR</small>':''}${ret?` <b style="color:#dc2626">SE RETIRÓ ${ret.detalle||''}</b>`:''}</span> <button onclick="retiroAnticipado(${p.id})" title="Marcar retiro anticipado" style="margin-left:4px;background:${ret?'#dc2626':'#e2e8f0'};color:${ret?'#fff':'#475569'};border:none;border-radius:6px;padding:4px 9px;font-size:11px;font-weight:800;cursor:pointer;vertical-align:middle">🚪</button> <button onclick="cargarSalidaManual(${p.id})" title="${e.f.hora_salida?'Editar o borrar la hora de salida cargada':'Cargar la hora de salida manualmente (si se olvidó de fichar al irse)'}" style="margin-left:4px;background:${e.f.hora_salida?'#1e3a8a':'#e2e8f0'};color:${e.f.hora_salida?'#fff':'#475569'};border:none;border-radius:6px;padding:4px 9px;font-size:11px;font-weight:800;cursor:pointer;vertical-align:middle">🕐 SALIDA</button> <button onclick="toggleVirtual(${p.id})" title="Marcar/desmarcar trabajo virtual de hoy" style="margin-left:4px;background:${esVirt?'#7c3aed':'#e2e8f0'};color:${esVirt?'#fff':'#475569'};border:none;border-radius:6px;padding:4px 9px;font-size:11px;font-weight:800;cursor:pointer;vertical-align:middle">${esVirt?'✔ VIRTUAL':'VIRTUAL'}</button> <button onclick="eliminarFichaje(${p.id})" title="Borrar este presente (cargado por error)" style="margin-left:4px;background:#fee2e2;color:#dc2626;border:none;border-radius:6px;padding:4px 9px;font-size:11px;font-weight:800;cursor:pointer;vertical-align:middle">✖</button>`
         : e.tipo==='NOVEDAD' ? `<span class="nov">${e.n.tipo}${e.n.detalle?' ('+e.n.detalle+')':''} <small style="font-weight:700">· ${fmtF(e.n.desde)}${e.n.hasta?' al '+fmtF(e.n.hasta):' (sin fecha de fin)'}</small></span> <button onclick="quitarNovedad(${e.n.id})" title="Quitar esta novedad (cargada por error)" style="margin-left:4px;background:#fee2e2;color:#dc2626;border:none;border-radius:6px;padding:4px 9px;font-size:11px;font-weight:800;cursor:pointer;vertical-align:middle">✖</button>`
         : `<span class="aus">SIN FICHAR</span> <button onclick="presenteManual(${p.id})" title="Cargar presente manualmente (sin usar el teléfono)" style="margin-left:4px;background:#16a34a;color:#fff;border:none;border-radius:6px;padding:4px 9px;font-size:11px;font-weight:800;cursor:pointer;vertical-align:middle">✔ PRESENTE</button> <button onclick="francoRapido(${p.id})" title="Marcar FRANCO AUTORIZADO hoy" style="margin-left:4px;background:#f59e0b;color:#fff;border:none;border-radius:6px;padding:4px 9px;font-size:11px;font-weight:800;cursor:pointer;vertical-align:middle">FA ✔</button>`;
       return `<li><span>${p.apellido_nombre} <span style="color:#1e3a8a;font-weight:700">(${p.horario||'08 a 20'})</span><br><small>${p.jerarquia}</small></span>${tag}</li>`;
@@ -543,6 +543,29 @@ window.eliminarNovedad=async id=>{
   await fetch(SUPABASE_URL+'/rest/v1/novedades?id=eq.'+id,{method:'DELETE',headers:H});
   await cargar(); listaNovedades();
 };
+// ===== Cargar/editar la hora de salida manualmente (si se olvidó de fichar al irse) =====
+window.cargarSalidaManual = async pid => {
+  const px = DATA.personal.find(x=>x.id===pid);
+  const f = DATA.fichajes.find(x=>x.personal_id===pid);
+  if(!f){ alert('No hay un presente cargado ese día para editar.'); return; }
+  const ahora = new Date().toLocaleTimeString('es-AR',{hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'America/Argentina/Buenos_Aires'});
+  const sugerido = f.hora_salida ? horaAR(f.hora_salida) : ahora;
+  const hora = prompt(`¿A qué hora se retiró ${px.apellido_nombre}? (dejalo vacío para borrar la salida cargada)`, sugerido);
+  if(hora===null) return;
+  let body;
+  if(hora.trim()===''){
+    body = {hora_salida:null};
+  } else {
+    const m = hora.trim().match(/^(\d{1,2})[:.hH]?(\d{0,2})$/);
+    if(!m){ alert('Hora inválida. Usá el formato HH:MM.'); return; }
+    const hh = String(+m[1]).padStart(2,'0'), mm = String(+(m[2]||0)).padStart(2,'0');
+    body = {hora_salida: `${FECHA}T${hh}:${mm}:00-03:00`};
+  }
+  const r = await fetch(SUPABASE_URL+'/rest/v1/fichajes?id=eq.'+f.id,{method:'PATCH',headers:{...H,'Content-Type':'application/json','Prefer':'return=representation'},body:JSON.stringify(body)}).then(x=>x.json());
+  if(Array.isArray(r)&&r.length){ cargar(); }
+  else alert('No se pudo guardar. Verificá la conexión.');
+};
+
 // ===== Cerrar un turno que quedó abierto (olvidado) desde el panel =====
 window.cerrarTurnoAbierto = async (id,fichajeId,fechaAbierta) => {
   const px = DATA.personal.find(x=>x.id===id);
