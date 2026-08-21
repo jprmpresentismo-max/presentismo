@@ -110,12 +110,16 @@ h1 small{display:block;font-size:12px;color:#64748b;font-weight:400}
       <input id="nv-desde" type="date">
       <input id="nv-hasta" type="date">
       <input id="nv-det" placeholder="Detalle (opcional)">
+      <input id="nv-archivo" type="file" accept="image/*,.pdf" title="Adjuntar foto o PDF de la licencia (opcional)" style="padding:7px;border:1px solid #cbd5e1;border-radius:8px;font-size:12px;background:#fff">
       <button class="bok" onclick="guardarNovedad()">Guardar</button>
     </div>
-    <p style="font-size:12px;color:#94a3b8;margin-top:8px">Para un franco de un solo día dejá <b>desde</b> y <b>hasta</b> con la misma fecha. Para vacaciones o licencia médica poné el rango completo. Si no hay fecha de fin, dejá "hasta" vacío. Mientras la novedad esté vigente, la persona figura así en el parte en lugar de "SIN FICHAR".</p>
+    <p style="font-size:12px;color:#94a3b8;margin-top:8px">Para un franco de un solo día dejá <b>desde</b> y <b>hasta</b> con la misma fecha. Para vacaciones o licencia médica poné el rango completo. Si no hay fecha de fin, dejá "hasta" vacío. Mientras la novedad esté vigente, la persona figura así en el parte en lugar de "SIN FICHAR". Podés adjuntar una foto o PDF de la licencia (opcional, máx. 8 MB) — solo vos como administrador podés cargarlo.</p>
   </div>
-  <div class="sec"><h3><span>NOVEDADES VIGENTES Y FUTURAS</span><span id="nv-count"></span></h3>
-    <div style="padding:10px 14px 0"><button onclick="eliminarSeleccionadas()" style="background:#dc2626;color:#fff;border:none;border-radius:8px;padding:8px 14px;font-weight:700;cursor:pointer">🗑 Eliminar seleccionadas</button></div>
+  <div class="sec"><h3><span id="nv-titulo">NOVEDADES VIGENTES Y FUTURAS</span><span id="nv-count"></span></h3>
+    <div style="padding:10px 14px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <button onclick="eliminarSeleccionadas()" style="background:#dc2626;color:#fff;border:none;border-radius:8px;padding:8px 14px;font-weight:700;cursor:pointer">🗑 Eliminar seleccionadas</button>
+      <label style="font-size:13px;color:#475569;display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" id="nv-ver-todas" onchange="listaNovedades()" style="width:16px;height:16px">Mostrar también vencidas / historial completo</label>
+    </div>
     <ul id="nv-lista"></ul></div>
 </div>
 
@@ -133,6 +137,16 @@ h1 small{display:block;font-size:12px;color:#64748b;font-weight:400}
   <p style="font-size:12px;color:#94a3b8;margin-bottom:12px">El <b>link temporal</b> es para el personal que da el presente en otra dependencia: poné el <b>servicio</b> y el <b>horario</b> que van a cumplir, generalo y mandalo por WhatsApp. Vence solo a las 24/48 hs y sirve aunque la persona ya esté registrada. En el parte figura con ese servicio y horario.</p>
   <p style="font-size:12px;color:#94a3b8;margin-bottom:12px">La grabación NFC funciona desde un celular <b>Android con Chrome</b> y NFC activado (etiquetas NTAG213). Desde PC o iPhone usá la app <b>NFC Tools</b> con la misma URL.</p>
   <div id="qrs"></div>
+</div>
+
+<div id="historial-modal" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,.7);z-index:9998;align-items:center;justify-content:center;padding:16px">
+  <div style="background:#fff;border-radius:14px;max-width:560px;width:100%;max-height:85vh;overflow:auto;padding:18px">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:10px">
+      <b id="historial-nombre" style="font-size:15px"></b>
+      <button onclick="cerrarHistorial()" style="background:#e2e8f0;border:none;border-radius:8px;padding:6px 12px;font-weight:700;cursor:pointer;flex-shrink:0">✕ Cerrar</button>
+    </div>
+    <ul id="historial-lista" style="list-style:none"></ul>
+  </div>
 </div>
 
 <script>
@@ -268,9 +282,16 @@ function tab(v,btn){
   if(v==='personal') cargarPersonal();
 }
 
-function cargarPersonal(){
+let HIST_NOV = {};
+async function cargarPersonal(){
   const sel = document.getElementById('np-ofi');
   sel.innerHTML = OFICINAS.map(o=>`<option>${o}</option>`).join('');
+  const todas = await api('novedades?select=*&order=desde.desc');
+  HIST_NOV = {};
+  (todas||[]).forEach(n=>{
+    if(!HIST_NOV[n.personal_id]) HIST_NOV[n.personal_id] = [];
+    HIST_NOV[n.personal_id].push(n);
+  });
   const cont = document.getElementById('lista-personal');
   const ofis = [...new Set([...OFICINAS, ...DATA.personal.map(p=>p.oficina)])];
   cont.innerHTML = '';
@@ -279,6 +300,7 @@ function cargarPersonal(){
     if(!gente.length) return;
     const lis = gente.map(p=>{
       const abierto = DATA.turnosAbiertos[p.id];
+      const hist = HIST_NOV[p.id]||[];
       return `<li><span>${p.apellido_nombre}<br><small>${p.jerarquia}</small>${abierto?`<br><small style="color:#dc2626;font-weight:800">⏱ Turno abierto desde el ${abierto.fecha.split('-').reverse().join('/')} (entrada ${horaAR(abierto.hora_entrada)}) — <button onclick="cerrarTurnoAbierto(${p.id},${abierto.id},'${abierto.fecha}')" style="background:#dc2626;color:#fff;border:none;border-radius:6px;padding:3px 9px;font-size:11px;font-weight:800;cursor:pointer">Cerrar turno</button></small>`:''}</span>
       <span style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
       <select class="ofi-edit" onchange="editar(${p.id},'oficina',this)">${ofis.map(x=>`<option ${x===p.oficina?'selected':''}>${x}</option>`).join('')}</select>
@@ -286,12 +308,28 @@ function cargarPersonal(){
       <button onclick="editarDatos(${p.id})" title="Editar nombre y jerarquía" style="background:#1d4ed8;color:#fff;border:none;border-radius:8px;padding:8px 11px;font-weight:800;cursor:pointer">✏️</button>
       <button onclick="linkPersonal(${p.id},'${p.apellido_nombre.replace(/'/g,"\\'")}')" title="Generar link personal de fichaje (solo para esta persona)" style="background:#7c3aed;color:#fff;border:none;border-radius:8px;padding:8px 11px;font-weight:800;cursor:pointer">🔗</button>
       <button onclick="toggleSoloLink(${p.id},'${p.apellido_nombre.replace(/'/g,"\\'")}')" title="${p.solo_link_personal?'Ya ficha SOLO con su link personal — tocar para sacar la restricción':'Restringir: que solo pueda fichar con su link personal (no QR ni NFC)'}" style="background:${p.solo_link_personal?'#dc2626':'#e2e8f0'};color:${p.solo_link_personal?'#fff':'#475569'};border:none;border-radius:8px;padding:8px 11px;font-weight:800;cursor:pointer">${p.solo_link_personal?'🔒':'🔓'}</button>
+      <button onclick="verHistorial(${p.id})" title="Ver historial completo de novedades (franco, licencias, vacaciones...)" style="background:#0f172a;color:#fff;border:none;border-radius:8px;padding:8px 11px;font-weight:800;cursor:pointer">🕘 ${hist.length}</button>
       <button onclick="eliminarPersona(${p.id})" title="Eliminar del listado" style="background:#dc2626;color:#fff;border:none;border-radius:8px;padding:8px 11px;font-weight:800;cursor:pointer">🗑</button>
       </span></li>`;
     }).join('');
     cont.innerHTML += `<div class="sec"><h3><span>${o}</span><span>${gente.length}</span></h3><ul>${lis}</ul></div>`;
   });
 }
+
+// ===== Historial completo de novedades por persona =====
+window.verHistorial = id => {
+  const px = DATA.personal.find(x=>x.id===id);
+  const hist = HIST_NOV[id] || [];
+  document.getElementById('historial-nombre').textContent = `${px.apellido_nombre} — ${hist.length} novedad${hist.length===1?'':'es'}`;
+  document.getElementById('historial-lista').innerHTML = hist.length ? hist.map(n=>`
+    <li style="padding:10px 0;border-bottom:1px solid #f1f5f9;font-size:13px">
+      <b>${n.tipo}</b>${n.detalle?' — '+n.detalle:''}<br>
+      <small style="color:#64748b">del ${fmtF(n.desde)}${n.hasta?' al '+fmtF(n.hasta):' (sin fecha de fin)'}</small>
+      ${n.archivo_url?`<br><a href="${n.archivo_url}" target="_blank" rel="noopener" style="color:#1d4ed8;font-weight:700;font-size:12px;text-decoration:none">📎 Ver / descargar archivo adjunto</a>`:''}
+    </li>`).join('') : '<li><small>Sin novedades registradas.</small></li>';
+  document.getElementById('historial-modal').style.display = 'flex';
+};
+window.cerrarHistorial = () => { document.getElementById('historial-modal').style.display = 'none'; };
 
 window.editar = async (id,campo,el) => {
   if(SUPABASE_URL.includes('TU-PROYECTO')){ el.classList.add('ok'); const p=DATA.personal.find(x=>x.id===id); if(p)p[campo]=el.value; render(); return; }
@@ -510,11 +548,15 @@ function cargarNovedades(){
   listaNovedades();
 }
 async function listaNovedades(){
-  const ns=await api(`novedades?or=(hasta.is.null,hasta.gte.${hoy()})&select=*&order=desde`);
+  const verTodas = document.getElementById('nv-ver-todas').checked;
+  const ns = verTodas
+    ? await api(`novedades?select=*&order=desde.desc`)
+    : await api(`novedades?or=(hasta.is.null,hasta.gte.${hoy()})&select=*&order=desde`);
+  document.getElementById('nv-titulo').textContent = verTodas ? 'TODAS LAS NOVEDADES (HISTORIAL)' : 'NOVEDADES VIGENTES Y FUTURAS';
   document.getElementById('nv-count').textContent=(ns||[]).length;
   document.getElementById('nv-lista').innerHTML=(ns||[]).map(n=>{
     const px=DATA.personal.find(x=>x.id===n.personal_id)||{apellido_nombre:'#'+n.personal_id};
-    return `<li><span style="display:flex;gap:10px;align-items:center"><input type="checkbox" class="nv-check" value="${n.id}" style="width:18px;height:18px;flex-shrink:0"><span>${px.apellido_nombre}<br><small><b>${n.tipo}</b>${n.detalle?' — '+n.detalle:''} · del ${fmtF(n.desde)}${n.hasta?' al '+fmtF(n.hasta):' (sin fecha de fin)'}</small></span></span><button onclick="eliminarNovedad(${n.id})" style="background:#dc2626;color:#fff;border:none;border-radius:8px;padding:6px 10px;font-weight:700;cursor:pointer">Eliminar</button></li>`;
+    return `<li><span style="display:flex;gap:10px;align-items:center"><input type="checkbox" class="nv-check" value="${n.id}" style="width:18px;height:18px;flex-shrink:0"><span>${px.apellido_nombre}<br><small><b>${n.tipo}</b>${n.detalle?' — '+n.detalle:''} · del ${fmtF(n.desde)}${n.hasta?' al '+fmtF(n.hasta):' (sin fecha de fin)'}</small>${n.archivo_url?`<br><a href="${n.archivo_url}" target="_blank" rel="noopener" style="color:#1d4ed8;font-weight:700;font-size:12px;text-decoration:none">📎 Ver / descargar archivo</a>`:''}</span></span><button onclick="eliminarNovedad(${n.id})" style="background:#dc2626;color:#fff;border:none;border-radius:8px;padding:6px 10px;font-weight:700;cursor:pointer">Eliminar</button></li>`;
   }).join('') || '<li><small>Sin novedades cargadas.</small></li>';
 }
 window.guardarNovedad=async()=>{
@@ -523,11 +565,22 @@ window.guardarNovedad=async()=>{
   const desde=document.getElementById('nv-desde').value;
   const hasta=document.getElementById('nv-hasta').value;
   const det=document.getElementById('nv-det').value.trim();
+  const archivoInput=document.getElementById('nv-archivo');
+  const archivo=archivoInput.files[0];
   if(!pid||!desde){alert('Elegí la persona y la fecha "desde".');return;}
   if(hasta && hasta<desde){alert('"Hasta" no puede ser anterior a "desde".');return;}
-  const r=await fetch(SUPABASE_URL+'/rest/v1/novedades',{method:'POST',headers:{...H,'Content-Type':'application/json','Prefer':'return=representation'},body:JSON.stringify({personal_id:pid,tipo,detalle:det||null,desde,hasta:hasta||null})}).then(x=>x.json());
+  if(archivo && archivo.size>8*1024*1024){alert('El archivo adjunto no puede pesar más de 8 MB.');return;}
+  let archivo_url=null;
+  if(archivo){
+    const ext=(archivo.name.split('.').pop()||'jpg').toLowerCase().replace(/[^a-z0-9]/g,'')||'jpg';
+    const path=`${pid}_${Date.now()}.${ext}`;
+    const up=await fetch(`${SUPABASE_URL}/storage/v1/object/licencias/${path}`,{method:'POST',headers:{...H,'Content-Type':archivo.type||'application/octet-stream'},body:archivo});
+    if(up.ok){ archivo_url=`${SUPABASE_URL}/storage/v1/object/public/licencias/${path}`; }
+    else if(!confirm('No se pudo subir el archivo adjunto. ¿Guardar la novedad sin el archivo de todas formas?')) return;
+  }
+  const r=await fetch(SUPABASE_URL+'/rest/v1/novedades',{method:'POST',headers:{...H,'Content-Type':'application/json','Prefer':'return=representation'},body:JSON.stringify({personal_id:pid,tipo,detalle:det||null,desde,hasta:hasta||null,archivo_url})}).then(x=>x.json());
   if(Array.isArray(r)&&r.length){
-    document.getElementById('nv-det').value=''; document.getElementById('nv-hasta').value='';
+    document.getElementById('nv-det').value=''; document.getElementById('nv-hasta').value=''; archivoInput.value='';
     await cargar(); listaNovedades();
   } else alert('No se pudo guardar la novedad.');
 };
