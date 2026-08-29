@@ -196,7 +196,7 @@ function horaParte(f,p){
 async function cargar(){
   if(SUPABASE_URL.includes('TU-PROYECTO')){ document.getElementById('warn').style.display='block'; demo(); render(); return; }
   const [p,f,n,ta] = await Promise.all([
-    api('personal?activo=eq.true&select=*&order=apellido_nombre'),
+    api('personal?select=*&order=apellido_nombre'),
     api(`fichajes?fecha=eq.${FECHA}&select=*`),
     api(`novedades?desde=lte.${FECHA}&or=(hasta.is.null,hasta.gte.${FECHA})&select=*`),
     api(`fichajes?hora_salida=is.null&fecha=lt.${hoy()}&select=id,personal_id,fecha,hora_entrada`)
@@ -241,11 +241,19 @@ function estado(p){
   return {tipo:'AUSENTE'};
 }
 
+// Personal activo (para el listado editable y el selector de novedades nuevas)
+const activos = () => DATA.personal.filter(p=>p.activo!==false);
+// Personal a mostrar en el parte de la fecha vista: los activos siempre,
+// y los dados de baja SOLO si tienen fichaje o novedad ese día puntual (para que el historial no se pierda)
+function visibles(){
+  return DATA.personal.filter(p => p.activo!==false || estado(p).tipo!=='AUSENTE');
+}
+
 function render(){
-  const total = DATA.personal.length;
-  const presentes = DATA.personal.filter(p=>estado(p).tipo==='PRESENTE').length;
-  const cuentaNov = t => DATA.personal.filter(p=>{const e=estado(p);return e.tipo==='NOVEDAD'&&e.n.tipo===t}).length;
-  const sinNov = DATA.personal.filter(p=>estado(p).tipo==='AUSENTE').length;
+  const total = visibles().length;
+  const presentes = visibles().filter(p=>estado(p).tipo==='PRESENTE').length;
+  const cuentaNov = t => visibles().filter(p=>{const e=estado(p);return e.tipo==='NOVEDAD'&&e.n.tipo===t}).length;
+  const sinNov = visibles().filter(p=>estado(p).tipo==='AUSENTE').length;
   let html = `<div class="azul"><b>${total}</b><span>Total personal</span></div>
     <div class="verde"><b>${presentes}</b><span>Presentes</span></div>
     <div class="rojo"><b>${sinNov}</b><span>Sin fichar</span></div>`;
@@ -254,9 +262,9 @@ function render(){
 
   const cont = document.getElementById('secciones');
   cont.innerHTML = '';
-  const ofis = [...new Set([...OFICINAS, ...DATA.personal.map(p=>ofiDia(p))])];
+  const ofis = [...new Set([...OFICINAS, ...visibles().map(p=>ofiDia(p))])];
   ofis.forEach(o=>{
-    const gente = DATA.personal.filter(p=>ofiDia(p)===o);
+    const gente = visibles().filter(p=>ofiDia(p)===o);
     if(!gente.length) return;
     const pres = gente.filter(p=>estado(p).tipo==='PRESENTE').length;
     let lis = gente.map(p=>{
@@ -293,10 +301,10 @@ async function cargarPersonal(){
     HIST_NOV[n.personal_id].push(n);
   });
   const cont = document.getElementById('lista-personal');
-  const ofis = [...new Set([...OFICINAS, ...DATA.personal.map(p=>p.oficina)])];
+  const ofis = [...new Set([...OFICINAS, ...activos().map(p=>p.oficina)])];
   cont.innerHTML = '';
   ofis.forEach(o=>{
-    const gente = DATA.personal.filter(p=>p.oficina===o);
+    const gente = activos().filter(p=>p.oficina===o);
     if(!gente.length) return;
     const lis = gente.map(p=>{
       const abierto = DATA.turnosAbiertos[p.id];
@@ -409,9 +417,9 @@ window.grabarNFC = async () => {
 
 function filas(){
   const rows = [];
-  const ofis = [...new Set([...OFICINAS, ...DATA.personal.map(p=>ofiDia(p))])];
+  const ofis = [...new Set([...OFICINAS, ...visibles().map(p=>ofiDia(p))])];
   ofis.forEach(o=>{
-    const gente = DATA.personal.filter(p=>ofiDia(p)===o && estado(p).tipo!=='AUSENTE');
+    const gente = visibles().filter(p=>ofiDia(p)===o && estado(p).tipo!=='AUSENTE');
     if(!gente.length) return;
     rows.push({tipo:'sec',texto:o});
     gente.forEach(p=>{
@@ -434,14 +442,14 @@ function exportarExcel(){
     else aoa.push([r.jer,r.nom,r.est==='SIN FICHAR'?'':r.est]);
   });
   aoa.push([]);
-  const total = DATA.personal.length;
-  const presentes = DATA.personal.filter(p=>estado(p).tipo==='PRESENTE').length;
+  const total = visibles().length;
+  const presentes = visibles().filter(p=>estado(p).tipo==='PRESENTE').length;
   aoa.push(['TOTAL DEL PERSONAL',total],['TOTAL PRESENTES',presentes]);
   TIPOS_NOV.forEach(t=>{
-    const c = DATA.personal.filter(p=>{const e=estado(p);return e.tipo==='NOVEDAD'&&e.n.tipo===t}).length;
+    const c = visibles().filter(p=>{const e=estado(p);return e.tipo==='NOVEDAD'&&e.n.tipo===t}).length;
     aoa.push([t,c]);
   });
-  aoa.push(['SIN FICHAR',DATA.personal.filter(p=>estado(p).tipo==='AUSENTE').length]);
+  aoa.push(['SIN FICHAR',visibles().filter(p=>estado(p).tipo==='AUSENTE').length]);
   const ws = XLSX.utils.aoa_to_sheet(aoa);
   ws['!cols'] = [{wch:30},{wch:35},{wch:30}];
   const wb = XLSX.utils.book_new();
@@ -450,8 +458,8 @@ function exportarExcel(){
 }
 
 function copiarWhatsApp(){
-  const total = DATA.personal.length;
-  const presentes = DATA.personal.filter(p=>estado(p).tipo==='PRESENTE').length;
+  const total = visibles().length;
+  const presentes = visibles().filter(p=>estado(p).tipo==='PRESENTE').length;
   let txt = `*PARTE DIARIO J.P.R.M.*\n_${document.getElementById('fecha').textContent}_\n`;
   filas().forEach(r=>{
     if(r.tipo==='sec') txt += `\n*${r.texto}*\n`;
@@ -541,7 +549,7 @@ window.eliminarPersona = async id => {
 // ===== Novedades =====
 function cargarNovedades(){
   const selP=document.getElementById('nv-per');
-  selP.innerHTML='<option value="">— Elegí la persona —</option>'+[...DATA.personal].sort((a,b)=>a.apellido_nombre.localeCompare(b.apellido_nombre)).map(x=>`<option value="${x.id}">${x.apellido_nombre}</option>`).join('');
+  selP.innerHTML='<option value="">— Elegí la persona —</option>'+[...activos()].sort((a,b)=>a.apellido_nombre.localeCompare(b.apellido_nombre)).map(x=>`<option value="${x.id}">${x.apellido_nombre}</option>`).join('');
   const selT=document.getElementById('nv-tipo');
   selT.innerHTML=TIPOS_NOV.map(t=>`<option value="${t}">${t==='LICENCIA ANUAL'?'LICENCIA ANUAL (VACACIONES)':t}</option>`).join('');
   if(!document.getElementById('nv-desde').value) document.getElementById('nv-desde').value=hoy();
