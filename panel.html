@@ -246,7 +246,11 @@ const activos = () => DATA.personal.filter(p=>p.activo!==false);
 // Personal a mostrar en el parte de la fecha vista: los activos siempre,
 // y los dados de baja SOLO si tienen fichaje o novedad ese día puntual (para que el historial no se pierda)
 function visibles(){
-  return DATA.personal.filter(p => p.activo!==false || estado(p).tipo!=='AUSENTE');
+  return DATA.personal.filter(p => {
+    const yaExistia = !p.creado || p.creado.slice(0,10) <= FECHA;
+    if(!yaExistia) return false;
+    return p.activo!==false || estado(p).tipo!=='AUSENTE';
+  });
 }
 
 function render(){
