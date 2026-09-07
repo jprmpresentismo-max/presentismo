@@ -157,7 +157,7 @@ const URL_FICHAJE = 'https://jprmpresentismo-max.github.io/presentismo/fichaje.h
 // ==============================================
 
 const OFICINAS = ['OFICIALES JEFES','JEFE DE SERVICIO','OFICINA DE ADMINISTRACION','GUARDIA','CUSTODIA EDILICIA','TRAMITES VARIOS','MESA DE ENTRADAS','FICHERO','EPA','DICTAMENES','GABINETE PSICOLOGICO PRESENCIAL','GABINETE PSICOLOGICO VIRTUAL','MEDICOS','OFICINA DE MANTENIMIENTO Y SOPORTE TECNOLOGICO'];
-const TIPOS_NOV = ['LICENCIA ANUAL','LICENCIA MEDICA','ABANDONO DE SERVICIO EN TRAMITE','FRANCO DE SERVICIO','FRANCO AUTORIZADO'];
+const TIPOS_NOV = ['LICENCIA ANUAL','LICENCIA MEDICA','LICENCIA POR ESTUDIO','ABANDONO DE SERVICIO EN TRAMITE','FRANCO DE SERVICIO','FRANCO AUTORIZADO'];
 
 const H = {'apikey':SUPABASE_KEY,'Authorization':'Bearer '+SUPABASE_KEY};
 const api = p => fetch(SUPABASE_URL+'/rest/v1/'+p,{headers:H}).then(r=>r.json());
@@ -568,7 +568,7 @@ async function listaNovedades(){
   document.getElementById('nv-count').textContent=(ns||[]).length;
   document.getElementById('nv-lista').innerHTML=(ns||[]).map(n=>{
     const px=DATA.personal.find(x=>x.id===n.personal_id)||{apellido_nombre:'#'+n.personal_id};
-    return `<li><span style="display:flex;gap:10px;align-items:center"><input type="checkbox" class="nv-check" value="${n.id}" style="width:18px;height:18px;flex-shrink:0"><span>${px.apellido_nombre}<br><small><b>${n.tipo}</b>${n.detalle?' — '+n.detalle:''} · del ${fmtF(n.desde)}${n.hasta?' al '+fmtF(n.hasta):' (sin fecha de fin)'}</small>${n.archivo_url?`<br><a href="${n.archivo_url}" target="_blank" rel="noopener" style="color:#1d4ed8;font-weight:700;font-size:12px;text-decoration:none">📎 Ver / descargar archivo</a>`:''}</span></span><button onclick="eliminarNovedad(${n.id})" style="background:#dc2626;color:#fff;border:none;border-radius:8px;padding:6px 10px;font-weight:700;cursor:pointer">Eliminar</button></li>`;
+    return `<li><span style="display:flex;gap:10px;align-items:center"><input type="checkbox" class="nv-check" value="${n.id}" style="width:18px;height:18px;flex-shrink:0"><span>${px.apellido_nombre}<br><small><b>${n.tipo}</b>${n.detalle?' — '+n.detalle:''} · del ${fmtF(n.desde)}${n.hasta?' al '+fmtF(n.hasta):' (sin fecha de fin)'}</small>${n.archivo_url?`<br><a href="${n.archivo_url}" target="_blank" rel="noopener" style="color:#1d4ed8;font-weight:700;font-size:12px;text-decoration:none">📎 Ver / descargar archivo</a>`:''}</span></span><span style="display:flex;gap:6px;flex-shrink:0">${!n.hasta?`<button onclick="finalizarNovedad(${n.id})" title="Cerrar esta novedad hoy, sin borrarla del historial" style="background:#16a34a;color:#fff;border:none;border-radius:8px;padding:6px 10px;font-weight:700;cursor:pointer">Finalizar</button>`:''}<button onclick="eliminarNovedad(${n.id})" title="Borrar esta novedad por completo (para cuando se cargó por error)" style="background:#dc2626;color:#fff;border:none;border-radius:8px;padding:6px 10px;font-weight:700;cursor:pointer">Eliminar</button></span></li>`;
   }).join('') || '<li><small>Sin novedades cargadas.</small></li>';
 }
 window.guardarNovedad=async()=>{
@@ -604,9 +604,14 @@ window.eliminarSeleccionadas=async()=>{
   await cargar(); listaNovedades();
 };
 window.eliminarNovedad=async id=>{
-  if(!confirm('¿Eliminar esta novedad?'))return;
+  if(!confirm('¿Eliminar esta novedad? Se borra por completo, sin dejar registro. Usá esto solo si se cargó por error.'))return;
   await fetch(SUPABASE_URL+'/rest/v1/novedades?id=eq.'+id,{method:'DELETE',headers:H});
   await cargar(); listaNovedades();
+};
+window.finalizarNovedad=async id=>{
+if(!confirm('¿Finalizar esta novedad hoy? Va a quedar guardada en el historial de la persona, con fecha de fin de hoy.'))return;
+const r=await fetch(SUPABASE_URL+'/rest/v1/novedades?id=eq.'+id,{method:'PATCH',headers:{...H,'Content-Type':'application/json','Prefer':'return=representation'},body:JSON.stringify({hasta:hoy()})}).then(x=>x.json());
+if(Array.isArray(r)&&r.length){ await cargar(); listaNovedades(); } else alert('No se pudo finalizar la novedad.');
 };
 // ===== Cargar/editar la hora de salida manualmente (si se olvidó de fichar al irse) =====
 window.cargarSalidaManual = async pid => {
