@@ -77,6 +77,10 @@ h1 small{display:block;font-size:12px;color:#64748b;font-weight:400}
     <button class="b2" onclick="copiarWhatsApp()">📱 Copiar p/ WhatsApp</button>
     <button style="padding:10px 14px;border:none;border-radius:10px;color:#fff;background:#dc2626;font-weight:700;cursor:pointer" onclick="limpiarHoy()">🗑 Limpiar fichajes de hoy</button>
   </div>
+    <div class="acciones">
+    <input type="month" id="mes-dias" title="Elegí el mes" style="padding:10px;border:1px solid #cbd5e1;border-radius:10px;font-size:14px;background:#fff">
+    <button style="padding:10px 14px;border:none;border-radius:10px;color:#fff;background:#0f172a;font-weight:700;cursor:pointer" onclick="exportarDiasTrabajados()">📅 Días trabajados del mes</button>
+  </div>
   <div id="secciones"></div>
 </div>
 
@@ -170,6 +174,7 @@ function setFechaLabel(){
 }
 setFechaLabel();
 document.getElementById('dia-parte').value = FECHA;
+document.getElementById('mes-dias').value = FECHA.slice(0,7);
 window.cambiarDia = d => { if(!d) return; FECHA = d; setFechaLabel(); cargar(); };
 
 let DATA = {personal:[],fichajes:[],novedades:[],turnosAbiertos:{}};
@@ -202,7 +207,7 @@ async function cargar(){
     api(`fichajes?hora_salida=is.null&fecha=lt.${hoy()}&select=id,personal_id,fecha,hora_entrada`)
   ]);
   const turnosAbiertos = {};
-  (ta||[]).forEach(x=>{ turnosAbiertos[x.personal_id] = x; });
+  (ta||[]).forEach(x=>{ if(!turnosAbiertos[x.personal_id]) turnosAbiertos[x.personal_id]=[]; turnosAbiertos[x.personal_id].push(x); });
   DATA = {personal:p||[],fichajes:f||[],novedades:n||[],turnosAbiertos};
   render();
 }
@@ -311,9 +316,9 @@ async function cargarPersonal(){
     const gente = activos().filter(p=>p.oficina===o);
     if(!gente.length) return;
     const lis = gente.map(p=>{
-      const abierto = DATA.turnosAbiertos[p.id];
+      const abiertos = DATA.turnosAbiertos[p.id]||[];
       const hist = HIST_NOV[p.id]||[];
-      return `<li><span>${p.apellido_nombre}<br><small>${p.jerarquia}</small>${abierto?`<br><small style="color:#dc2626;font-weight:800">⏱ Turno abierto desde el ${abierto.fecha.split('-').reverse().join('/')} (entrada ${horaAR(abierto.hora_entrada)}) — <button onclick="cerrarTurnoAbierto(${p.id},${abierto.id},'${abierto.fecha}')" style="background:#dc2626;color:#fff;border:none;border-radius:6px;padding:3px 9px;font-size:11px;font-weight:800;cursor:pointer">Cerrar turno</button></small>`:''}</span>
+      return `<li><span>${p.apellido_nombre}<br><small>${p.jerarquia}</small>${abiertos.map(ab=>`<br><small style="color:#dc2626;font-weight:800">⏱ Turno abierto desde el ${ab.fecha.split('-').reverse().join('/')} (entrada ${horaAR(ab.hora_entrada)}) — <button onclick="cerrarTurnoAbierto(${p.id},${ab.id},'${ab.fecha}')" style="background:#dc2626;color:#fff;border:none;border-radius:6px;padding:3px 9px;font-size:11px;font-weight:800;cursor:pointer">Cerrar turno</button></small>`).join('')}</span>
       <span style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
       <select class="ofi-edit" onchange="editar(${p.id},'oficina',this)">${ofis.map(x=>`<option ${x===p.oficina?'selected':''}>${x}</option>`).join('')}</select>
       <input class="hor-edit" value="${p.horario||'08 a 20'}" onchange="editar(${p.id},'horario',this)">
@@ -460,6 +465,36 @@ function exportarExcel(){
   XLSX.utils.book_append_sheet(wb, ws, 'Parte');
   XLSX.writeFile(wb, `PARTE_DIARIO_${FECHA}.xlsx`);
 }
+
+// ===== Listado de días trabajados en el mes (por persona) =====
+window.exportarDiasTrabajados = async () => {
+const mes = document.getElementById('mes-dias').value || FECHA.slice(0,7);
+const [anio,mesNum] = mes.split('-').map(Number);
+if(!anio||!mesNum){ alert('Elegí un mes válido.'); return; }
+const ultimoDia = new Date(anio, mesNum, 0).getDate();
+const desde = `${mes}-01`;
+const hasta = `${mes}-${String(ultimoDia).padStart(2,'0')}`;
+const fichajesMes = await api(`fichajes?fecha=gte.${desde}&fecha=lte.${hasta}&select=personal_id,fecha`);
+const porPersona = {};
+(fichajesMes||[]).forEach(f=>{
+const dia = +f.fecha.split('-')[2];
+if(!porPersona[f.personal_id]) porPersona[f.personal_id] = new Set();
+porPersona[f.personal_id].add(dia);
+});
+const personas = [...DATA.personal].sort((a,b)=>a.apellido_nombre.localeCompare(b.apellido_nombre));
+const nombreMes = new Date(anio,mesNum-1,1).toLocaleDateString('es-AR',{month:'long',year:'numeric'}).toUpperCase();
+const aoa = [['DÍAS TRABAJADOS — DIVISIÓN JUNTA PERMANENTE DE RECONOCIMIENTOS MÉDICOS'],[nombreMes],[],['JERARQUÍA','APELLIDO Y NOMBRE','CANTIDAD DE DÍAS','DÍAS DEL MES']];
+personas.forEach(p=>{
+const dias = [...(porPersona[p.id]||[])].sort((a,b)=>a-b);
+if(!dias.length && p.activo===false) return;
+aoa.push([p.jerarquia, p.apellido_nombre, dias.length, dias.join(', ')]);
+});
+const ws = XLSX.utils.aoa_to_sheet(aoa);
+ws['!cols'] = [{wch:18},{wch:35},{wch:16},{wch:45}];
+const wb = XLSX.utils.book_new();
+XLSX.utils.book_append_sheet(wb, ws, 'Dias trabajados');
+XLSX.writeFile(wb, `DIAS_TRABAJADOS_${mes}.xlsx`);
+};
 
 function copiarWhatsApp(){
   const total = visibles().length;
@@ -656,7 +691,7 @@ window.cerrarTurnoAbierto = async (id,fichajeId,fechaAbierta) => {
   const m = hora.trim().match(/^(\d{1,2})[:.hH]?(\d{0,2})$/);
   if(!m){ alert('Hora inválida. Usá el formato HH:MM.'); return; }
   const hh = String(+m[1]).padStart(2,'0'), mm = String(+(m[2]||0)).padStart(2,'0');
-  const iso = `${hoy()}T${hh}:${mm}:00-03:00`;
+  const iso = `${fechaAbierta}T${hh}:${mm}:00-03:00`;
   const r = await fetch(SUPABASE_URL+'/rest/v1/fichajes?id=eq.'+fichajeId,{method:'PATCH',headers:{...H,'Content-Type':'application/json','Prefer':'return=representation'},body:JSON.stringify({hora_salida:iso})}).then(x=>x.json());
   if(Array.isArray(r)&&r.length){ await cargar(); cargarPersonal(); }
   else alert('No se pudo cerrar el turno. Verificá la conexión.');
