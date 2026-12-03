@@ -143,7 +143,7 @@ table.hist td{padding:7px 10px;border-bottom:1px solid #f1f5f9}
 </div>
 
 <div id="vista-bloq" style="display:none">
-  <p style="font-size:13px;color:#64748b;margin-bottom:12px">Se bloquea automáticamente quien dio el presente con el celular y no dio la salida dentro de su jornada + <b id="txtExtra">3</b> horas (12 hs → 15 hs · 6 hs → 9 hs). Mientras esté bloqueada, la persona no puede fichar con el celular. Al desbloquear podés cargarle la hora real de salida.</p>
+  <p style="font-size:13px;color:#64748b;margin-bottom:12px">Se bloquea automáticamente quien dio el presente con el celular y no dio la salida hasta <b id="txtExtra">3</b> horas después del fin de su horario (08 a 20 → 23:00 · 08 a 14 → 17:00 · 20 a 08 → 11:00 del día siguiente). Mientras esté bloqueada, la persona no puede fichar con el celular. Al desbloquear podés cargarle la hora real de salida.</p>
   <div id="bloq-aviso"></div>
   <div id="bloq-lista"></div>
   <div class="sec"><h3><span>VECES BLOQUEADO POR PERSONA</span><span id="bloq-rank-count"></span></h3><ul id="bloq-rank"></ul></div>
@@ -462,7 +462,7 @@ async function cargarPersonal(){
       <span style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
       <select class="ofi-edit" onchange="editar(${p.id},'oficina',this)">${ofis.map(x=>`<option ${x===p.oficina?'selected':''}>${x}</option>`).join('')}</select>
       <input class="hor-edit" value="${p.horario||'08 a 20'}" onchange="editar(${p.id},'horario',this)">
-      <select class="jor-edit" title="Jornada: define a qué hora se bloquea si no da la salida (jornada + 3 hs)" onchange="editarJornada(${p.id},this)">
+      <select class="jor-edit" title="Jornada: Auto = se bloquea 3 hs después del fin de su horario. Si elegís una jornada (ej. 24 hs), se cuenta desde el inicio de su horario + esa jornada + 3 hs" onchange="editarJornada(${p.id},this)">
         <option value="" ${!p.jornada_horas?'selected':''}>Auto (${horasDeHorario(p.horario)||12} hs)</option>
         ${[6,8,12,24].map(h=>`<option value="${h}" ${p.jornada_horas==h?'selected':''}>${h} hs</option>`).join('')}
       </select>
