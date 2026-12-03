@@ -30,6 +30,13 @@ input:focus{border-color:#3b82f6}
 .ok .hora{font-size:42px;font-weight:800;color:#f8fafc;margin:8px 0}
 .err{background:#7f1d1d;color:#fecaca;padding:14px;border-radius:10px;margin-top:14px;font-size:14px;display:none;max-width:420px;text-align:center}
 .aviso{color:#94a3b8;font-size:13px;text-align:center;margin-top:16px}
+.bloq{text-align:center;background:#450a0a;border:2px solid #dc2626;border-radius:14px;padding:20px 14px}
+.bloq .tilde{font-size:56px}
+.bloq h2{color:#f87171;font-size:22px;letter-spacing:1px;margin:6px 0 10px}
+.bloq p{color:#fecaca;font-size:14px;margin-bottom:8px}
+.bloq .veces{display:inline-block;margin-top:6px;background:#7f1d1d;color:#fecaca;font-size:12px;padding:4px 12px;border-radius:999px}
+.limite{color:#fbbf24;font-size:13px;margin-top:10px}
+.tarde{color:#f87171;font-weight:700;font-size:14px;margin-top:6px}
 </style>
 </head>
 <body>
@@ -68,6 +75,31 @@ function horaMostrar(horaIso, horario){
 }
 const mostrarError = m => {errBox.textContent=m; errBox.style.display='block'};
 const limpiarError = () => errBox.style.display='none';
+
+// ===== Bloqueo de cuentas (no dio la salida a tiempo) =====
+const fechaHoraAR = d => new Date(d).toLocaleString('es-AR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:'America/Argentina/Buenos_Aires'});
+const esBloqueo = r => !!r && String(r.message||'').includes('CUENTA_BLOQUEADA');
+const avisoLimite = f => f && f.limite_salida ? `<p class="limite">⏱ Registrá la salida antes del <b>${fechaHoraAR(f.limite_salida)}</b> o se bloquea tu cuenta</p>` : '';
+// llamadas que no deben frenar el fichaje si todavia no se instalo la parte de bloqueos en la base
+async function apiSeguro(path, opt){
+  try{ const r = await fetch(SUPABASE_URL+'/rest/v1/'+path,{headers:H,...opt}); if(!r.ok) return null; const t = await r.text(); return t ? JSON.parse(t) : null; }catch(e){ return null; }
+}
+async function estoyBloqueado(){
+  await apiSeguro('rpc/verificar_bloqueos',{method:'POST',body:'{}'});
+  const r = await apiSeguro(`personal?id=eq.${yo.id}&select=bloqueado,veces_bloqueado`);
+  return (r && r[0] && r[0].bloqueado) ? r[0] : null;
+}
+function pantallaBloqueada(veces){
+  card.innerHTML = `<div class="quien"><b>${yo.apellido_nombre}</b><small>${yo.jerarquia}</small></div>
+  <div class="bloq">
+    <div class="tilde">🔒</div>
+    <h2>CUENTA BLOQUEADA</h2>
+    <p>No registraste la salida de tu última jornada dentro del tiempo permitido.</p>
+    <p><b>Presentate en Administración</b> para que te desbloqueen.</p>
+    ${veces ? `<span class="veces">Bloqueos registrados: ${veces}</span>` : ''}
+  </div>`;
+  if(navigator.vibrate) navigator.vibrate([200,100,200]);
+}
 
 // ID unico del telefono (se genera una sola vez)
 let DEV = localStorage.getItem('jprm_dev');
@@ -160,11 +192,13 @@ async function pantallaFichar(){
   card.innerHTML = `<div class="quien"><b>${yo.apellido_nombre}</b><small>${yo.jerarquia}</small><br>
   <span class="candado">🔒 Vinculado a este teléfono</span></div>
   <div id="accion">Cargando...</div>`;
+  const bloq = await estoyBloqueado();
+  if(bloq){ pantallaBloqueada(bloq.veces_bloqueado); return; }
   const acc = document.getElementById('accion');
   const abierto = await api(`fichajes?personal_id=eq.${yo.id}&hora_salida=is.null&fecha=lt.${hoy()}&order=fecha.desc&limit=1&select=*`);
   if(abierto && abierto.length){
     const a = abierto[0];
-    acc.innerHTML = `<div class="ok"><div class="tilde">⏱</div><h2>Turno abierto del ${a.fecha.split('-').reverse().join('/')}</h2><p style="color:#94a3b8">Entrada ${horaAR(a.hora_entrada)} — a terminar</p></div>
+    acc.innerHTML = `<div class="ok"><div class="tilde">⏱</div><h2>Turno abierto del ${a.fecha.split('-').reverse().join('/')}</h2><p style="color:#94a3b8">Entrada ${horaAR(a.hora_entrada)} — a terminar</p>${avisoLimite(a)}</div>
     <button class="big rojo" onclick="salida(${a.id})">FINALIZAR TURNO (registrar salida)</button>`;
     return;
   }
@@ -174,7 +208,7 @@ async function pantallaFichar(){
     if(reg.hora_salida){
       acc.innerHTML = `<div class="ok"><div class="tilde">✅</div><h2>Jornada completa</h2><p style="color:#94a3b8">Entrada ${horaMostrar(reg.hora_entrada, yo.horario)} — Salida ${horaAR(reg.hora_salida)}</p></div>`;
     } else {
-      acc.innerHTML = `<div class="ok"><div class="tilde">✅</div><h2>Ya estás presente</h2><p style="color:#94a3b8">Fichaste a las <b style="color:#fff">${horaMostrar(reg.hora_entrada, yo.horario)}</b> en ${reg.oficina}</p></div>
+      acc.innerHTML = `<div class="ok"><div class="tilde">✅</div><h2>Ya estás presente</h2><p style="color:#94a3b8">Fichaste a las <b style="color:#fff">${horaMostrar(reg.hora_entrada, yo.horario)}</b> en ${reg.oficina}</p>${avisoLimite(reg)}</div>
       <button class="big rojo" onclick="salida(${reg.id})">REGISTRAR SALIDA</button>`;
     }
   } else {
@@ -197,8 +231,12 @@ window.entrada = async () => {
   }
   const r = await api('fichajes',{method:'POST',body:JSON.stringify({personal_id:yo.id,oficina:VIRT?'GABINETE PSICOLOGICO VIRTUAL':(PASE?((PASE.serv||yo.oficina)+(PASE.hor?' · '+PASE.hor:'')):yo.oficina),fecha:hoy(),device_id:DEV})});
   if(Array.isArray(r) && r.length){
-    card.querySelector('#accion').innerHTML = `<div class="ok"><div class="tilde">🎉</div><h2>¡Presente registrado!</h2><div class="hora">${(()=>{const m=PASE&&PASE.hor?PASE.hor.match(/^([0-9]{1,2})(?:[.:h]([0-9]{1,2}))?/):null; return m?String(+m[1]).padStart(2,'0')+':'+String(+(m[2]||0)).padStart(2,'0'):(PASE?horaAR(r[0].hora_entrada):horaMostrar(r[0].hora_entrada, yo.horario))})()}</div><p style="color:#94a3b8">${yo.oficina}</p></div>`;
+    const x = r[0];
+    card.querySelector('#accion').innerHTML = `<div class="ok"><div class="tilde">🎉</div><h2>¡Presente registrado!</h2><div class="hora">${(()=>{const m=PASE&&PASE.hor?PASE.hor.match(/^([0-9]{1,2})(?:[.:h]([0-9]{1,2}))?/):null; return m?String(+m[1]).padStart(2,'0')+':'+String(+(m[2]||0)).padStart(2,'0'):(PASE?horaAR(r[0].hora_entrada):horaMostrar(r[0].hora_entrada, yo.horario))})()}</div><p style="color:#94a3b8">${yo.oficina}</p>${x.tarde?`<p class="tarde">Llegada tarde: ${x.minutos_tarde} min (horario ${x.horario_aplicado||yo.horario})</p>`:''}${avisoLimite(x)}</div>`;
     if(navigator.vibrate) navigator.vibrate(200);
+  } else if(esBloqueo(r)){
+    const b = await estoyBloqueado();
+    pantallaBloqueada(b && b.veces_bloqueado);
   } else if(r && r.code==='23505'){
     mostrarError('⛔ Ya existe un presente registrado hoy para vos o para este teléfono. El presentismo se da una sola vez por día.');
     pantallaFichar();
@@ -209,8 +247,16 @@ window.entrada = async () => {
 
 window.salida = async id => {
   limpiarError();
-  const r = await api(`fichajes?id=eq.${id}`,{method:'PATCH',body:JSON.stringify({hora_salida:new Date().toISOString()})});
-  if(Array.isArray(r) && r.length) pantallaFichar(); else mostrarError('No se pudo registrar la salida.');
+  // la salida pasa por la base, que controla que no este bloqueada y que sea el mismo telefono
+  let r = await api('rpc/registrar_salida',{method:'POST',body:JSON.stringify({p_fichaje_id:id,p_device:DEV})}).catch(()=>null);
+  if(r && (r.code==='PGRST202' || r.code==='42883')){
+    // todavia no se ejecuto update_bloqueos.sql: salida como antes
+    r = await api(`fichajes?id=eq.${id}`,{method:'PATCH',body:JSON.stringify({hora_salida:new Date().toISOString()})});
+  }
+  if(Array.isArray(r) && r.length) pantallaFichar();
+  else if(esBloqueo(r)){ const b = await estoyBloqueado(); pantallaBloqueada(b && b.veces_bloqueado); }
+  else if(r && String(r.message||'').includes('OTRO_DISPOSITIVO')) mostrarError('⛔ La salida se registra desde el mismo teléfono con el que diste el presente.');
+  else mostrarError('No se pudo registrar la salida.');
 };
 
 async function sha256hex(x){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(x));return [...new Uint8Array(b)].map(v=>v.toString(16).padStart(2,'0')).join('')}
