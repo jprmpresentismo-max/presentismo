@@ -36,6 +36,12 @@ input:focus{border-color:#3b82f6}
 .bloq p{color:#fecaca;font-size:14px;margin-bottom:8px}
 .bloq .veces{display:inline-block;margin-top:6px;background:#7f1d1d;color:#fecaca;font-size:12px;padding:4px 12px;border-radius:999px}
 .limite{color:#fbbf24;font-size:13px;margin-top:10px}
+.adv{text-align:center;background:#422006;border:2px solid #f59e0b;border-radius:14px;padding:20px 14px}
+.adv .tilde{font-size:56px}
+.adv h2{color:#fbbf24;font-size:22px;letter-spacing:1px;margin:6px 0 10px}
+.adv p{color:#fde68a;font-size:14px;margin-bottom:8px}
+.big.amarillo{background:linear-gradient(135deg,#f59e0b,#d97706);color:#1c1917;margin-top:8px}
+.advnota{color:#fbbf24;font-size:12px;margin-top:8px;background:#422006;border:1px solid #92400e;border-radius:8px;padding:6px 8px}
 .tarde{color:#f87171;font-weight:700;font-size:14px;margin-top:6px}
 </style>
 </head>
@@ -79,16 +85,36 @@ const limpiarError = () => errBox.style.display='none';
 // ===== Bloqueo de cuentas (no dio la salida a tiempo) =====
 const fechaHoraAR = d => new Date(d).toLocaleString('es-AR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:'America/Argentina/Buenos_Aires'});
 const esBloqueo = r => !!r && String(r.message||'').includes('CUENTA_BLOQUEADA');
-const avisoLimite = f => f && f.limite_salida ? `<p class="limite">⏱ Registrá la salida antes del <b>${fechaHoraAR(f.limite_salida)}</b> o se bloquea tu cuenta</p>` : '';
+let ESTADO = null; // estado de la cuenta: bloqueado / advertencia
+const avisoLimite = f => f && f.limite_salida ? `<p class="limite">⏱ Registrá la salida antes del <b>${fechaHoraAR(f.limite_salida)}</b>${ESTADO && ESTADO.advertencia_pendiente ? ' o se bloquea tu cuenta' : ''}</p>${ESTADO && ESTADO.advertencia_pendiente ? '<p class="advnota">⚠ Tenés una advertencia: si te volvés a olvidar de registrar la salida, se bloquea tu cuenta.</p>' : ''}` : '';
 // llamadas que no deben frenar el fichaje si todavia no se instalo la parte de bloqueos en la base
 async function apiSeguro(path, opt){
   try{ const r = await fetch(SUPABASE_URL+'/rest/v1/'+path,{headers:H,...opt}); if(!r.ok) return null; const t = await r.text(); return t ? JSON.parse(t) : null; }catch(e){ return null; }
 }
 async function estoyBloqueado(){
   await apiSeguro('rpc/verificar_bloqueos',{method:'POST',body:'{}'});
-  const r = await apiSeguro(`personal?id=eq.${yo.id}&select=bloqueado,veces_bloqueado`);
-  return (r && r[0] && r[0].bloqueado) ? r[0] : null;
+  const r = (await apiSeguro(`personal?id=eq.${yo.id}&select=bloqueado,veces_bloqueado,advertencia_pendiente,advertencia_vista`))
+         || (await apiSeguro(`personal?id=eq.${yo.id}&select=bloqueado,veces_bloqueado`));
+  ESTADO = (r && r[0]) || null;
+  return (ESTADO && ESTADO.bloqueado) ? ESTADO : null;
 }
+// Primer olvido: aviso amarillo (una sola vez). La cuenta NO se bloquea.
+function pantallaAdvertencia(){
+  card.innerHTML = `<div class="quien"><b>${yo.apellido_nombre}</b><small>${yo.jerarquia}</small></div>
+  <div class="adv">
+    <div class="tilde">⚠️</div>
+    <h2>ADVERTENCIA</h2>
+    <p>No registraste la salida de tu última jornada dentro del tiempo permitido.</p>
+    <p><b>Si te volvés a olvidar, se bloquea tu cuenta</b> y vas a tener que presentarte en Administración.</p>
+    <button class="big amarillo" onclick="advertenciaVista()">ENTENDIDO</button>
+  </div>`;
+  if(navigator.vibrate) navigator.vibrate([150,80,150]);
+}
+window.advertenciaVista = async () => {
+  await apiSeguro('rpc/marcar_advertencia_vista',{method:'POST',body:JSON.stringify({p_personal_id:yo.id})});
+  if(ESTADO) ESTADO.advertencia_vista = true;
+  pantallaFichar();
+};
 function pantallaBloqueada(veces){
   card.innerHTML = `<div class="quien"><b>${yo.apellido_nombre}</b><small>${yo.jerarquia}</small></div>
   <div class="bloq">
@@ -194,6 +220,7 @@ async function pantallaFichar(){
   <div id="accion">Cargando...</div>`;
   const bloq = await estoyBloqueado();
   if(bloq){ pantallaBloqueada(bloq.veces_bloqueado); return; }
+  if(ESTADO && ESTADO.advertencia_pendiente && ESTADO.advertencia_vista === false){ pantallaAdvertencia(); return; }
   const acc = document.getElementById('accion');
   const abierto = await api(`fichajes?personal_id=eq.${yo.id}&hora_salida=is.null&fecha=lt.${hoy()}&order=fecha.desc&limit=1&select=*`);
   if(abierto && abierto.length){
@@ -232,7 +259,7 @@ window.entrada = async () => {
   const r = await api('fichajes',{method:'POST',body:JSON.stringify({personal_id:yo.id,oficina:VIRT?'GABINETE PSICOLOGICO VIRTUAL':(PASE?((PASE.serv||yo.oficina)+(PASE.hor?' · '+PASE.hor:'')):yo.oficina),fecha:hoy(),device_id:DEV})});
   if(Array.isArray(r) && r.length){
     const x = r[0];
-    card.querySelector('#accion').innerHTML = `<div class="ok"><div class="tilde">🎉</div><h2>¡Presente registrado!</h2><div class="hora">${(()=>{const m=PASE&&PASE.hor?PASE.hor.match(/^([0-9]{1,2})(?:[.:h]([0-9]{1,2}))?/):null; return m?String(+m[1]).padStart(2,'0')+':'+String(+(m[2]||0)).padStart(2,'0'):(PASE?horaAR(r[0].hora_entrada):horaMostrar(r[0].hora_entrada, yo.horario))})()}</div><p style="color:#94a3b8">${yo.oficina}</p>${x.tarde?`<p class="tarde">Llegada tarde: ${x.minutos_tarde} min (horario ${x.horario_aplicado||yo.horario})</p>`:''}${avisoLimite(x)}</div>`;
+    card.querySelector('#accion').innerHTML = `<div class="ok"><div class="tilde">🎉</div><h2>¡Presente registrado!</h2><div class="hora">${(()=>{const m=PASE&&PASE.hor?PASE.hor.match(/^([0-9]{1,2})(?:[.:h]([0-9]{1,2}))?/):null; return m?String(+m[1]).padStart(2,'0')+':'+String(+(m[2]||0)).padStart(2,'0'):(PASE?horaAR(r[0].hora_entrada):horaMostrar(r[0].hora_entrada, yo.horario))})()}</div><p style="color:#94a3b8">${yo.oficina}</p>${x.tarde?`<p class="tarde">Registrado como llegada tarde (horario ${x.horario_aplicado||yo.horario})</p>`:''}${avisoLimite(x)}</div>`;
     if(navigator.vibrate) navigator.vibrate(200);
   } else if(esBloqueo(r)){
     const b = await estoyBloqueado();

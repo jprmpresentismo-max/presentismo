@@ -56,6 +56,7 @@ h1 small{display:block;font-size:12px;color:#64748b;font-weight:400}
 .sec li.inc .nomb{color:#b91c1c}
 .chip{display:inline-block;font-size:10px;font-weight:800;padding:2px 7px;border-radius:99px;margin:3px 3px 0 0;white-space:nowrap;background:#fee2e2;color:#b91c1c}
 .chip.g{background:#e2e8f0;color:#334155}
+.chip.a{background:#fef3c7;color:#92400e}
 .dias{font-size:12px;color:#475569;margin-top:3px}
 .dias span{display:inline-block;min-width:15px;text-align:center;margin-right:1px}
 .dias .b{font-weight:800;color:#0f172a}
@@ -138,15 +139,16 @@ table.hist td{padding:7px 10px;border-bottom:1px solid #f1f5f9}
     <button style="padding:10px 14px;border:none;border-radius:10px;color:#fff;background:#0f172a;font-weight:700;cursor:pointer" onclick="exportarDiasTrabajados()">📅 Días trabajados del mes</button>
     <button style="padding:10px 14px;border:none;border-radius:10px;color:#fff;background:#1e3a8a;font-weight:700;cursor:pointer" onclick="imprimirParte()">🖨 Imprimir parte</button>
   </div>
-  <div class="leyenda">Días trabajados en el mes: <b>negrita = personal de 12 hs</b> · <span class="r">rojo = llegó tarde, presente cargado a mano, salida cargada por Administración o cuenta bloqueada</span></div>
+  <div class="leyenda">Días trabajados en el mes: <b>negrita = jornada de 9 hs o más</b> · <span class="r">rojo = llegó tarde, presente cargado a mano, salida cargada por Administración, no dio la salida o cuenta bloqueada</span></div>
   <div id="secciones"></div>
 </div>
 
 <div id="vista-bloq" style="display:none">
-  <p style="font-size:13px;color:#64748b;margin-bottom:12px">Se bloquea automáticamente quien dio el presente con el celular y no dio la salida hasta <b id="txtExtra">3</b> horas después del fin de su horario (08 a 20 → 23:00 · 08 a 14 → 17:00 · 20 a 08 → 11:00 del día siguiente). Mientras esté bloqueada, la persona no puede fichar con el celular. Al desbloquear podés cargarle la hora real de salida.</p>
+  <p style="font-size:13px;color:#64748b;margin-bottom:12px">Si alguien da el presente con el celular y no da la salida hasta <b id="txtExtra">3</b> horas después del fin de su horario (08 a 20 → 23:00 · 08 a 14 → 17:00 · 20 a 08 → 11:00 del día siguiente): <b>la primera vez recibe una advertencia</b> (no se bloquea) y <b>la segunda vez se bloquea la cuenta</b>. Después de desbloquearla vuelve a empezar: advertencia, bloqueo. Al desbloquear podés cargarle la hora real de salida.</p>
   <div id="bloq-aviso"></div>
   <div id="bloq-lista"></div>
-  <div class="sec"><h3><span>VECES BLOQUEADO POR PERSONA</span><span id="bloq-rank-count"></span></h3><ul id="bloq-rank"></ul></div>
+  <div class="sec" style="border-color:#fcd34d"><h3 style="background:#b45309"><span>⚠ CON ADVERTENCIA — el próximo olvido bloquea</span><span id="adv-count"></span></h3><ul id="adv-lista"></ul></div>
+  <div class="sec"><h3><span>ADVERTENCIAS Y BLOQUEOS POR PERSONA</span><span id="bloq-rank-count"></span></h3><ul id="bloq-rank"></ul></div>
   <div class="sec"><h3><span>HISTORIAL DE BLOQUEOS</span><span></span></h3><div style="overflow-x:auto"><table class="hist" id="bloq-hist"></table></div></div>
 </div>
 
@@ -288,7 +290,7 @@ async function apiSeguro(path, opt){
 }
 async function fichajesMes(desde, hasta){
   const base = `fichajes?fecha=gte.${desde}&fecha=lte.${hasta}&select=personal_id,fecha,device_id`;
-  return (await apiSeguro(base+',tarde,minutos_tarde,salida_origen,bloqueado')) || (await apiSeguro(base)) || [];
+  return (await apiSeguro(base+',tarde,salida_origen,bloqueado,advertencia')) || (await apiSeguro(base+',tarde,salida_origen,bloqueado')) || (await apiSeguro(base)) || [];
 }
 async function cargarExtrasBloqueo(){
   const instalado = await apiSeguro('rpc/verificar_bloqueos',{method:'POST',body:'{}'});
@@ -313,15 +315,16 @@ function horasDeHorario(h){
   const d = ((+m[2]) - (+m[1]) + 24) % 24; return d===0 ? 24 : d;
 }
 const jornada = p => p.jornada_horas || horasDeHorario(p.horario) || 12;
-const es12 = p => jornada(p) >= 12;
+const es12 = p => jornada(p) >= 9; // negrita: jornada de 9 hs o mas
 // Que tuvo de raro un fichaje: tarde, cargado a mano, salida cargada por Administracion o bloqueado
 function incidencias(f){
   const r = [];
   if(!f) return r;
-  if(f.tarde) r.push(`LLEGÓ TARDE ${f.minutos_tarde||''}'`.replace(" '","'"));
+  if(f.tarde) r.push('LLEGÓ TARDE');
   if(!f.device_id) r.push('CARGADO A MANO');
   if(f.salida_origen==='ADMIN') r.push('SALIDA POR ADMINISTRACIÓN');
   if(f.bloqueado) r.push('CUENTA BLOQUEADA');
+  if(f.advertencia) r.push('NO DIO SALIDA (ADVERTENCIA)');
   return r;
 }
 const tieneInc = f => incidencias(f).length>0;
@@ -400,8 +403,10 @@ function render(){
   TIPOS_NOV.forEach(t=>{const c=cuentaNov(t); if(c) html+=`<div><b>${c}</b><span>${t}</span></div>`});
   const nTarde = visibles().filter(p=>{const e=estado(p);return e.tipo==='PRESENTE'&&e.f.tarde}).length;
   const nBloq = activos().filter(p=>p.bloqueado).length;
+  const nAdv = activos().filter(p=>p.advertencia_pendiente).length;
   if(nTarde) html += `<div class="ambar"><b>${nTarde}</b><span>Llegaron tarde</span></div>`;
   html += `<div class="rojo" style="cursor:pointer" onclick="irBloqueadas()" title="Ver cuentas bloqueadas"><b>${nBloq}</b><span>Cuentas bloqueadas</span></div>`;
+  if(nAdv) html += `<div class="ambar" style="cursor:pointer" onclick="irBloqueadas()" title="El próximo olvido de salida bloquea"><b>${nAdv}</b><span>Con advertencia</span></div>`;
   document.getElementById('totales').innerHTML = html;
   const badge = document.getElementById('badgeBloq');
   badge.style.display = nBloq ? 'inline-block' : 'none'; badge.textContent = nBloq;
@@ -422,7 +427,7 @@ function render(){
         : `<span class="aus">SIN FICHAR</span> <button onclick="presenteManual(${p.id})" title="Cargar presente manualmente (sin usar el teléfono)" style="margin-left:4px;background:#16a34a;color:#fff;border:none;border-radius:6px;padding:4px 9px;font-size:11px;font-weight:800;cursor:pointer;vertical-align:middle">✔ PRESENTE</button> <button onclick="francoRapido(${p.id})" title="Marcar FRANCO AUTORIZADO hoy" style="margin-left:4px;background:#f59e0b;color:#fff;border:none;border-radius:6px;padding:4px 9px;font-size:11px;font-weight:800;cursor:pointer;vertical-align:middle">FA ✔</button>`;
       const incs = incDelDia(p);
       const dias = diasHTML(p);
-      return `<li class="${incs.length?'inc':''}"><span><span class="nomb">${p.apellido_nombre}</span> <span style="color:#1e3a8a;font-weight:700">(${p.horario||'08 a 20'})</span> <span class="chip g">${jornada(p)} hs</span><br><small>${p.jerarquia}</small>${incs.length?'<br>'+incs.map(i=>`<span class="chip"${i==='CUENTA BLOQUEADA'?' style="cursor:pointer" onclick="irBloqueadas()"':''}>${i==='CUENTA BLOQUEADA'?'🔒 ':''}${i}</span>`).join(''):''}${dias?`<div class="dias">Días: ${dias}</div>`:''}</span>${tag}</li>`;
+      return `<li class="${incs.length?'inc':''}"><span><span class="nomb">${p.apellido_nombre}</span> <span style="color:#1e3a8a;font-weight:700">(${p.horario||'08 a 20'})</span> <span class="chip g">${jornada(p)} hs</span><br><small>${p.jerarquia}</small>${p.advertencia_pendiente?`<br><span class="chip a" style="cursor:pointer" onclick="irBloqueadas()" title="El próximo olvido de salida bloquea la cuenta">⚠ CON ADVERTENCIA</span>`:''}${incs.length?'<br>'+incs.map(i=>`<span class="chip"${i==='CUENTA BLOQUEADA'?' style="cursor:pointer" onclick="irBloqueadas()"':''}>${i==='CUENTA BLOQUEADA'?'🔒 ':''}${i}</span>`).join(''):''}${dias?`<div class="dias">Días: ${dias}</div>`:''}</span>${tag}</li>`;
     }).join('');
     cont.innerHTML += `<div class="sec"><h3><span>${o}</span><span>${pres}/${gente.length}</span></h3><ul>${lis}</ul></div>`;
   });
@@ -644,7 +649,7 @@ const personas = [...DATA.personal].sort((a,b)=>a.apellido_nombre.localeCompare(
 const nombreMes = new Date(anio,mesNum-1,1).toLocaleDateString('es-AR',{month:'long',year:'numeric'}).toUpperCase();
 const cab = ['JERARQUÍA','APELLIDO Y NOMBRE','CANTIDAD DE DÍAS','DÍAS DEL MES','JORNADA'];
 for(let d=1; d<=ultimoDia; d++) cab.push(d);
-const aoa = [['DÍAS TRABAJADOS — DIVISIÓN JUNTA PERMANENTE DE RECONOCIMIENTOS MÉDICOS'],[nombreMes],['Días: negrita = personal de 12 hs · rojo = llegó tarde, presente cargado a mano, salida cargada por Administración o cuenta bloqueada'],cab];
+const aoa = [['DÍAS TRABAJADOS — DIVISIÓN JUNTA PERMANENTE DE RECONOCIMIENTOS MÉDICOS'],[nombreMes],['Días: negrita = jornada de 9 hs o más · rojo = llegó tarde, presente cargado a mano, salida cargada por Administración, no dio la salida o cuenta bloqueada'],cab];
 const estilos = [];
 personas.forEach(p=>{
 const dias = [...(porPersona[p.id]||[])].sort((a,b)=>a-b);
@@ -974,7 +979,7 @@ function renderBloqueadas(){
   const bloqueados = activos().filter(p=>p.bloqueado);
   const cont = document.getElementById('bloq-lista');
   cont.innerHTML = !bloqueados.length ? (DATA.bloqOK?'<div class="vacio">✅ No hay cuentas bloqueadas</div>':'') : bloqueados.map(p=>{
-    const b = DATA.bloqueos.find(x=>x.personal_id===p.id && !x.desbloqueado_en);
+    const b = DATA.bloqueos.find(x=>x.personal_id===p.id && !x.desbloqueado_en && x.tipo!=='ADVERTENCIA');
     return `<div class="bcard">
       <div class="top"><span><b>🔒 ${escH(p.apellido_nombre)}</b><br><small>${escH(p.jerarquia)} — ${escH(p.oficina)} · ${escH(p.horario||'')} (${jornada(p)} hs)</small></span>
       <span class="veces">Bloqueado ${p.veces_bloqueado||1} ${(p.veces_bloqueado||1)===1?'vez':'veces'}</span></div>
@@ -986,15 +991,22 @@ function renderBloqueadas(){
       </div></div>`;
   }).join('');
 
-  const rank = activos().filter(p=>(p.veces_bloqueado||0)>0).sort((a,b)=>b.veces_bloqueado-a.veces_bloqueado);
+  const adv = activos().filter(p=>p.advertencia_pendiente && !p.bloqueado);
+  document.getElementById('adv-count').textContent = adv.length;
+  document.getElementById('adv-lista').innerHTML = adv.map(p=>{
+    const a = DATA.bloqueos.filter(x=>x.personal_id===p.id && x.tipo==='ADVERTENCIA')[0];
+    return `<li><span>${escH(p.apellido_nombre)}<br><small>${escH(p.jerarquia)} — ${escH(p.oficina)}${a&&a.hora_entrada?' · no dio salida del '+fechaHoraAR(a.hora_entrada):''}</small></span>
+    <span class="chip a">${p.advertencia_vista===false?'todavía no la vio en el celular':'ya la vio'}</span></li>`;
+  }).join('') || '<li><small>Nadie tiene advertencia en este momento.</small></li>';
+  const rank = activos().filter(p=>(p.veces_bloqueado||0)>0 || (p.veces_advertido||0)>0).sort((a,b)=>(b.veces_bloqueado-a.veces_bloqueado)||((b.veces_advertido||0)-(a.veces_advertido||0)));
   document.getElementById('bloq-rank-count').textContent = rank.length;
   document.getElementById('bloq-rank').innerHTML = rank.map(p=>`<li><span>${escH(p.apellido_nombre)}<br><small>${escH(p.jerarquia)} — ${escH(p.oficina)}</small></span>
-    <span class="veces">${p.veces_bloqueado} ${p.veces_bloqueado===1?'vez':'veces'}</span></li>`).join('') || '<li><small>Nadie fue bloqueado todavía.</small></li>';
+    <span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">${p.veces_advertido?`<span class="chip a">⚠ ${p.veces_advertido} ${p.veces_advertido===1?'advertencia':'advertencias'}</span>`:''}${p.veces_bloqueado?`<span class="veces">🔒 ${p.veces_bloqueado} ${p.veces_bloqueado===1?'bloqueo':'bloqueos'}</span>`:''}</span></li>`).join('') || '<li><small>Nadie tuvo advertencias ni bloqueos todavía.</small></li>';
 
-  document.getElementById('bloq-hist').innerHTML = `<tr><th>Persona</th><th>Jornada del</th><th>Bloqueada</th><th>Desbloqueada</th><th>Nota</th></tr>` +
-    (DATA.bloqueos.map(b=>`<tr><td>${escH(nom(b.personal_id))}</td><td>${b.fecha?fmtF(b.fecha):''}</td>
-      <td style="color:#dc2626;font-weight:700">${fechaHoraAR(b.bloqueado_en)}</td>
-      <td>${b.desbloqueado_en?fechaHoraAR(b.desbloqueado_en):'<b style="color:#dc2626">SIGUE BLOQUEADA</b>'}</td><td>${escH(b.nota_desbloqueo||'')}</td></tr>`).join('') || '<tr><td colspan="5">Sin registros.</td></tr>');
+  document.getElementById('bloq-hist').innerHTML = `<tr><th>Persona</th><th>Tipo</th><th>Jornada del</th><th>Fecha</th><th>Desbloqueada</th><th>Nota</th></tr>` +
+    (DATA.bloqueos.map(b=>`<tr><td>${escH(nom(b.personal_id))}</td><td>${b.tipo==='ADVERTENCIA'?'<b style="color:#b45309">⚠ Advertencia</b>':'<b style="color:#dc2626">🔒 Bloqueo</b>'}</td><td>${b.fecha?fmtF(b.fecha):''}</td>
+      <td style="color:${b.tipo==='ADVERTENCIA'?'#b45309':'#dc2626'};font-weight:700">${fechaHoraAR(b.bloqueado_en)}</td>
+      <td>${b.tipo==='ADVERTENCIA'?'—':(b.desbloqueado_en?fechaHoraAR(b.desbloqueado_en):'<b style="color:#dc2626">SIGUE BLOQUEADA</b>')}</td><td>${escH(b.nota_desbloqueo||'')}</td></tr>`).join('') || '<tr><td colspan="6">Sin registros.</td></tr>');
 }
 
 window.desbloquearCuenta = async id => {
@@ -1008,7 +1020,7 @@ window.desbloquearCuenta = async id => {
   else alert('No se pudo desbloquear. Verificá la conexión.');
 };
 
-// ===== Imprimir el parte (con dias trabajados: negrita 12 hs, rojo incidencias) =====
+// ===== Imprimir el parte (con dias trabajados: negrita 9 hs o mas, rojo incidencias) =====
 window.imprimirParte = () => {
   const mesNombre = new Date(FECHA+'T12:00:00').toLocaleDateString('es-AR',{month:'long'});
   let bloques = '', abierto = false;
@@ -1028,11 +1040,12 @@ window.imprimirParte = () => {
   tot.push(['SIN FICHAR', vis.filter(p=>estado(p).tipo==='AUSENTE').length]);
   tot.push(['LLEGARON TARDE', vis.filter(p=>{const e=estado(p);return e.tipo==='PRESENTE'&&e.f.tarde}).length]);
   tot.push(['CUENTAS BLOQUEADAS', activos().filter(p=>p.bloqueado).length]);
+  tot.push(['CON ADVERTENCIA', activos().filter(p=>p.advertencia_pendiente && !p.bloqueado).length]);
   document.getElementById('impresion').innerHTML = `<h1>PARTE DIARIO</h1>
     <div class="fec">${escH(document.getElementById('fecha').textContent)}</div>
     <div class="cols">${bloques}</div>
     <table>${tot.map(([a,b])=>`<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</table>
-    <div class="ley">Días trabajados en el mes: <b>negrita</b> = personal de 12 hs · <span class="r">rojo</span> = llegó tarde, presente cargado a mano, salida cargada por Administración o cuenta bloqueada.</div>`;
+    <div class="ley">Días trabajados en el mes: <b>negrita</b> = jornada de 9 hs o más · <span class="r">rojo</span> = llegó tarde, presente cargado a mano, salida cargada por Administración, no dio la salida o cuenta bloqueada.</div>`;
   window.print();
 };
 
