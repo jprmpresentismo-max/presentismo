@@ -401,10 +401,8 @@ function render(){
     <div class="verde"><b>${presentes}</b><span>Presentes</span></div>
     <div class="rojo"><b>${sinNov}</b><span>Sin fichar</span></div>`;
   TIPOS_NOV.forEach(t=>{const c=cuentaNov(t); if(c) html+=`<div><b>${c}</b><span>${t}</span></div>`});
-  const nTarde = visibles().filter(p=>{const e=estado(p);return e.tipo==='PRESENTE'&&e.f.tarde}).length;
   const nBloq = activos().filter(p=>p.bloqueado).length;
   const nAdv = activos().filter(p=>p.advertencia_pendiente).length;
-  if(nTarde) html += `<div class="ambar"><b>${nTarde}</b><span>Llegaron tarde</span></div>`;
   html += `<div class="rojo" style="cursor:pointer" onclick="irBloqueadas()" title="Ver cuentas bloqueadas"><b>${nBloq}</b><span>Cuentas bloqueadas</span></div>`;
   if(nAdv) html += `<div class="ambar" style="cursor:pointer" onclick="irBloqueadas()" title="El próximo olvido de salida bloquea"><b>${nAdv}</b><span>Con advertencia</span></div>`;
   document.getElementById('totales').innerHTML = html;
@@ -426,8 +424,9 @@ function render(){
         : e.tipo==='NOVEDAD' ? `<span class="nov">${e.n.tipo}${e.n.detalle?' ('+e.n.detalle+')':''} <small style="font-weight:700">· ${fmtF(e.n.desde)}${e.n.hasta?' al '+fmtF(e.n.hasta):' (sin fecha de fin)'}</small></span> <button onclick="quitarNovedad(${e.n.id})" title="Quitar esta novedad (cargada por error)" style="margin-left:4px;background:#fee2e2;color:#dc2626;border:none;border-radius:6px;padding:4px 9px;font-size:11px;font-weight:800;cursor:pointer;vertical-align:middle">✖</button>`
         : `<span class="aus">SIN FICHAR</span> <button onclick="presenteManual(${p.id})" title="Cargar presente manualmente (sin usar el teléfono)" style="margin-left:4px;background:#16a34a;color:#fff;border:none;border-radius:6px;padding:4px 9px;font-size:11px;font-weight:800;cursor:pointer;vertical-align:middle">✔ PRESENTE</button> <button onclick="francoRapido(${p.id})" title="Marcar FRANCO AUTORIZADO hoy" style="margin-left:4px;background:#f59e0b;color:#fff;border:none;border-radius:6px;padding:4px 9px;font-size:11px;font-weight:800;cursor:pointer;vertical-align:middle">FA ✔</button>`;
       const incs = incDelDia(p);
+      const incsVer = incs.filter(i=>i!=='LLEGÓ TARDE'); // la llegada tarde solo se marca en rojo, sin texto
       const dias = diasHTML(p);
-      return `<li class="${incs.length?'inc':''}"><span><span class="nomb">${p.apellido_nombre}</span> <span style="color:#1e3a8a;font-weight:700">(${p.horario||'08 a 20'})</span> <span class="chip g">${jornada(p)} hs</span><br><small>${p.jerarquia}</small>${p.advertencia_pendiente?`<br><span class="chip a" style="cursor:pointer" onclick="irBloqueadas()" title="El próximo olvido de salida bloquea la cuenta">⚠ CON ADVERTENCIA</span>`:''}${incs.length?'<br>'+incs.map(i=>`<span class="chip"${i==='CUENTA BLOQUEADA'?' style="cursor:pointer" onclick="irBloqueadas()"':''}>${i==='CUENTA BLOQUEADA'?'🔒 ':''}${i}</span>`).join(''):''}${dias?`<div class="dias">Días: ${dias}</div>`:''}</span>${tag}</li>`;
+      return `<li class="${incs.length?'inc':''}"><span><span class="nomb">${p.apellido_nombre}</span> <span style="color:#1e3a8a;font-weight:700">(${p.horario||'08 a 20'})</span> <span class="chip g">${jornada(p)} hs</span><br><small>${p.jerarquia}</small>${p.advertencia_pendiente?`<br><span class="chip a" style="cursor:pointer" onclick="irBloqueadas()" title="El próximo olvido de salida bloquea la cuenta">⚠ CON ADVERTENCIA</span>`:''}${incsVer.length?'<br>'+incsVer.map(i=>`<span class="chip"${i==='CUENTA BLOQUEADA'?' style="cursor:pointer" onclick="irBloqueadas()"':''}>${i==='CUENTA BLOQUEADA'?'🔒 ':''}${i}</span>`).join(''):''}${dias?`<div class="dias">Días: ${dias}</div>`:''}</span>${tag}</li>`;
     }).join('');
     cont.innerHTML += `<div class="sec"><h3><span>${o}</span><span>${pres}/${gente.length}</span></h3><ul>${lis}</ul></div>`;
   });
@@ -1028,7 +1027,7 @@ window.imprimirParte = () => {
     if(r.tipo==='sec'){ if(abierto) bloques += '</div>'; bloques += `<div class="bloque"><h2>${escH(r.texto)}</h2>`; abierto = true; return; }
     const ds = diasDelMes(r.p), b = es12(r.p);
     const dias = ds.map(x=>`<span class="${b?'b ':''}${x.inc?'r':''}">${x.d}</span>`).join(' ');
-    bloques += `<div class="lin ${r.inc?'r':''}">${escH(r.jer)} ${escH(r.nom)} — ${escH(r.est)}${r.inc?' — '+escH(incDelDia(r.p).join(' · ')):''}${dias?`<div class="d">Días ${mesNombre}: ${dias}</div>`:''}</div>`;
+    bloques += `<div class="lin ${r.inc?'r':''}">${escH(r.jer)} ${escH(r.nom)} — ${escH(r.est)}${incDelDia(r.p).filter(i=>i!=='LLEGÓ TARDE').length?' — '+escH(incDelDia(r.p).filter(i=>i!=='LLEGÓ TARDE').join(' · ')):''}${dias?`<div class="d">Días ${mesNombre}: ${dias}</div>`:''}</div>`;
   });
   if(abierto) bloques += '</div>';
   // cuentas bloqueadas que hoy no figuran en el parte
@@ -1038,7 +1037,6 @@ window.imprimirParte = () => {
   const tot = [['TOTAL DEL PERSONAL',vis.length],['TOTAL PRESENTES',vis.filter(p=>estado(p).tipo==='PRESENTE').length]];
   TIPOS_NOV.forEach(t=>tot.push([t, vis.filter(p=>{const e=estado(p);return e.tipo==='NOVEDAD'&&e.n.tipo===t}).length]));
   tot.push(['SIN FICHAR', vis.filter(p=>estado(p).tipo==='AUSENTE').length]);
-  tot.push(['LLEGARON TARDE', vis.filter(p=>{const e=estado(p);return e.tipo==='PRESENTE'&&e.f.tarde}).length]);
   tot.push(['CUENTAS BLOQUEADAS', activos().filter(p=>p.bloqueado).length]);
   tot.push(['CON ADVERTENCIA', activos().filter(p=>p.advertencia_pendiente && !p.bloqueado).length]);
   document.getElementById('impresion').innerHTML = `<h1>PARTE DIARIO</h1>
