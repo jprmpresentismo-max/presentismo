@@ -144,7 +144,7 @@ table.hist td{padding:7px 10px;border-bottom:1px solid #f1f5f9}
 </div>
 
 <div id="vista-bloq" style="display:none">
-  <p style="font-size:13px;color:#64748b;margin-bottom:12px">Si alguien da el presente con el celular y no da la salida hasta <b id="txtExtra">3</b> horas después del fin de su horario (08 a 20 → 23:00 · 08 a 14 → 17:00 · 20 a 08 → 11:00 del día siguiente): <b>la primera vez recibe una advertencia</b> (no se bloquea) y <b>la segunda vez se bloquea la cuenta</b>. Después de desbloquearla vuelve a empezar: advertencia, bloqueo. Al desbloquear podés cargarle la hora real de salida.</p>
+  <p style="font-size:13px;color:#64748b;margin-bottom:12px">Si alguien da el presente con el celular y no da la salida hasta <b id="txtExtra">3</b> horas después del fin de su horario, <b>y nunca antes de las 23:00</b> (08 a 14 → 23:00 · 08 a 20 → 23:00 · 20 a 08 → 11:00 del día siguiente): <b>la primera vez recibe una advertencia</b> (no se bloquea) y <b>la segunda vez se bloquea la cuenta</b>. Después de desbloquearla vuelve a empezar: advertencia, bloqueo. Al desbloquear podés cargarle la hora real de salida.</p>
   <div id="bloq-aviso"></div>
   <div id="bloq-lista"></div>
   <div class="sec" style="border-color:#fcd34d"><h3 style="background:#b45309"><span>⚠ CON ADVERTENCIA — el próximo olvido bloquea</span><span id="adv-count"></span></h3><ul id="adv-lista"></ul></div>
@@ -466,7 +466,7 @@ async function cargarPersonal(){
       <span style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
       <select class="ofi-edit" onchange="editar(${p.id},'oficina',this)">${ofis.map(x=>`<option ${x===p.oficina?'selected':''}>${x}</option>`).join('')}</select>
       <input class="hor-edit" value="${p.horario||'08 a 20'}" onchange="editar(${p.id},'horario',this)">
-      <select class="jor-edit" title="Jornada: Auto = se bloquea 3 hs después del fin de su horario. Si elegís una jornada (ej. 24 hs), se cuenta desde el inicio de su horario + esa jornada + 3 hs" onchange="editarJornada(${p.id},this)">
+      <select class="jor-edit" title="Jornada: Auto = advertencia/bloqueo 3 hs después del fin de su horario (nunca antes de las 23:00). Si elegís una jornada (ej. 24 hs), se cuenta desde el inicio de su horario + esa jornada + 3 hs" onchange="editarJornada(${p.id},this)">
         <option value="" ${!p.jornada_horas?'selected':''}>Auto (${horasDeHorario(p.horario)||12} hs)</option>
         ${[6,8,12,24].map(h=>`<option value="${h}" ${p.jornada_horas==h?'selected':''}>${h} hs</option>`).join('')}
       </select>
