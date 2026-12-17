@@ -995,7 +995,8 @@ function renderBloqueadas(){
   document.getElementById('adv-lista').innerHTML = adv.map(p=>{
     const a = DATA.bloqueos.filter(x=>x.personal_id===p.id && x.tipo==='ADVERTENCIA')[0];
     return `<li><span>${escH(p.apellido_nombre)}<br><small>${escH(p.jerarquia)} — ${escH(p.oficina)}${a&&a.hora_entrada?' · no dio salida del '+fechaHoraAR(a.hora_entrada):''}</small></span>
-    <span class="chip a">${p.advertencia_vista===false?'todavía no la vio en el celular':'ya la vio'}</span></li>`;
+    <span style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end"><span class="chip a">${p.advertencia_vista===false?'todavía no la vio en el celular':'ya la vio'}</span>
+    <button style="background:#b45309;color:#fff;border:none;border-radius:8px;padding:6px 12px;font-weight:700;font-size:12px;cursor:pointer" onclick="quitarAdvertencia(${p.id})">✖ Quitar advertencia</button></span></li>`;
   }).join('') || '<li><small>Nadie tiene advertencia en este momento.</small></li>';
   const rank = activos().filter(p=>(p.veces_bloqueado||0)>0 || (p.veces_advertido||0)>0).sort((a,b)=>(b.veces_bloqueado-a.veces_bloqueado)||((b.veces_advertido||0)-(a.veces_advertido||0)));
   document.getElementById('bloq-rank-count').textContent = rank.length;
@@ -1007,6 +1008,14 @@ function renderBloqueadas(){
       <td style="color:${b.tipo==='ADVERTENCIA'?'#b45309':'#dc2626'};font-weight:700">${fechaHoraAR(b.bloqueado_en)}</td>
       <td>${b.tipo==='ADVERTENCIA'?'—':(b.desbloqueado_en?fechaHoraAR(b.desbloqueado_en):'<b style="color:#dc2626">SIGUE BLOQUEADA</b>')}</td><td>${escH(b.nota_desbloqueo||'')}</td></tr>`).join('') || '<tr><td colspan="6">Sin registros.</td></tr>');
 }
+
+window.quitarAdvertencia = async id => {
+  const p = DATA.personal.find(x=>x.id===id);
+  if(!confirm(`¿Quitarle la advertencia a ${p.apellido_nombre}?\nSe borra del historial y su próximo olvido vuelve a ser solo advertencia.`)) return;
+  const r = await fetch(SUPABASE_URL+'/rest/v1/rpc/quitar_advertencia',{method:'POST',headers:{...H,'Content-Type':'application/json'},body:JSON.stringify({p_personal_id:id})}).catch(()=>null);
+  if(r && r.ok){ await cargar(); renderBloqueadas(); }
+  else alert('No se pudo quitar la advertencia. Verificá la conexión.');
+};
 
 window.desbloquearCuenta = async id => {
   const p = DATA.personal.find(x=>x.id===id);
